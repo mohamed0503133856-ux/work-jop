@@ -1,0 +1,90 @@
+function doPost(e) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+
+  function logError(msg) {
+    var sheet = ss.getSheetByName('שגיאות');
+    if (!sheet) sheet = ss.insertSheet('שגיאות');
+    sheet.appendRow([new Date(), msg]);
+  }
+
+  try {
+    var raw = null;
+    if (e && e.parameter && e.parameter.payload) {
+      raw = e.parameter.payload;
+    } else if (e && e.postData && e.postData.contents) {
+      raw = e.postData.contents;
+    }
+    if (!raw) {
+      logError('אין נתוני בקשה - כנראה הרצה ידנית מהעורך ולא קריאה אמיתית מהאפליקציה');
+      return ContentService.createTextOutput(JSON.stringify({ status: 'no data - run manually?' }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    var data = JSON.parse(raw);
+
+    function writeSheet(sheetName, headers, rows) {
+      var sheet = ss.getSheetByName(sheetName);
+      if (!sheet) sheet = ss.insertSheet(sheetName);
+      sheet.clear();
+
+      sheet.appendRow(headers);
+      var boldRows = [];
+      rows.forEach(function (r, i) {
+        var isBold = false;
+        var rowData = r;
+        if (Array.isArray(r) && typeof r[r.length - 1] === 'boolean') {
+          isBold = r[r.length - 1];
+          rowData = r.slice(0, r.length - 1);
+        }
+        sheet.appendRow(rowData);
+        if (isBold) boldRows.push(i + 2); // +2: שורה 1 היא הכותרת, i מתחיל מ-0
+      });
+
+      var lastRow = sheet.getLastRow();
+      var lastCol = headers.length;
+
+      // גודל פונט וגובה שורה אחיד לכל הטבלה (לא רק לכותרת)
+      sheet.getRange(1, 1, lastRow, lastCol)
+        .setFontSize(15)
+        .setHorizontalAlignment('center')
+        .setVerticalAlignment('middle');
+      sheet.setRowHeights(1, lastRow, 40);
+
+      // כותרת: מודגשת, צבועה, טקסט לבן
+      sheet.getRange(1, 1, 1, lastCol)
+        .setFontWeight('bold').setFontSize(15)
+        .setBackground('#4a6fa5').setFontColor('#ffffff');
+      sheet.setFrozenRows(1);
+      sheet.setRowHeight(1, 44);
+
+      // גבולות לכל הטבלה
+      if (lastRow >= 1) {
+        sheet.getRange(1, 1, lastRow, lastCol).setBorder(true, true, true, true, true, true);
+      }
+
+      // הדגשת שורות סה"כ
+      boldRows.forEach(function (rowNum) {
+        sheet.getRange(rowNum, 1, 1, lastCol).setFontWeight('bold').setBackground('#eaf0fb');
+      });
+
+      sheet.autoResizeColumns(1, lastCol);
+      for (var c = 1; c <= lastCol; c++) {
+        var w = sheet.getColumnWidth(c) + 600;
+        sheet.setColumnWidth(c, Math.round(w / 2));
+      }
+    }
+
+    writeSheet('שכר עובדים - ' + data.month, ['עובד', 'עסק', 'שעות', 'לתשלום'], data.workerPay);
+    writeSheet('חיוב עסקים - ' + data.month, ['עסק', 'עובד', 'שעות', 'לחיוב'], data.bizBill);
+    writeSheet('התאמות - ' + data.month, ['תאריך', 'עובד', 'עסק', 'דיווח עובד', 'דיווח עסק', 'סטטוס', 'שעות מוסכמות'], data.reconciliation);
+
+    logError('הצלחה: התקבל ועודכן דוח לחודש ' + data.month);
+    return ContentService.createTextOutput(JSON.stringify({ status: 'ok' }))
+      .setMimeType(ContentService.MimeType.JSON);
+
+  } catch (err) {
+    logError('שגיאה: ' + err.message + ' | ' + err.stack);
+    return ContentService.createTextOutput(JSON.stringify({ status: 'error', message: err.message }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
